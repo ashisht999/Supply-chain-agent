@@ -1,0 +1,158 @@
+{
+  "company": {
+    "name": "SkyLine Aerospace",
+    "industry": "Aerospace structural assemblies",
+    "headquarters": "Toulouse, France"
+  },
+  "suppliers": [
+    {
+      "id": "SUP-001",
+      "name": "CompositeTech",
+      "country": "Japan",
+      "tier": 1,
+      "lead_time_weeks": 4,
+      "risk_rating": "low",
+      "is_primary": true,
+      "supplies_components": ["CF-002"]
+    },
+    {
+      "id": "SUP-002",
+      "name": "TitanForge",
+      "country": "Germany",
+      "tier": 1,
+      "lead_time_weeks": 5,
+      "risk_rating": "low",
+      "is_primary": true,
+      "supplies_components": ["TR-001"]
+    },
+    {
+      "id": "SUP-003",
+      "name": "SealPro",
+      "country": "Taiwan",
+      "tier": 1,
+      "lead_time_weeks": 3,
+      "risk_rating": "high",
+      "is_primary": true,
+      "supplies_components": ["HS-003"]
+    },
+    {
+      "id": "SUP-004",
+      "name": "BearingWorks",
+      "country": "USA",
+      "tier": 1,
+      "lead_time_weeks": 4,
+      "risk_rating": "low",
+      "is_primary": true,
+      "supplies_components": ["PB-004"]
+    },
+    {
+      "id": "SUP-005",
+      "name": "AluCast",
+      "country": "India",
+      "tier": 1,
+      "lead_time_weeks": 6,
+      "risk_rating": "medium",
+      "is_primary": true,
+      "supplies_components": ["AE-005"]
+    },
+    {
+      "id": "SUP-006",
+      "name": "FlexiSeal",
+      "country": "South Korea",
+      "tier": 2,
+      "lead_time_weeks": 6,
+      "risk_rating": "medium",
+      "is_primary": false,
+      "supplies_components": ["HS-003"]
+    },
+    {
+      "id": "SUP-007",
+      "name": "HydraGask",
+      "country": "Germany",
+      "tier": 2,
+      "lead_time_weeks": 8,
+      "risk_rating": "low",
+      "is_primary": false,
+      "supplies_components": ["HS-003"]
+    }
+  ],
+  "components": [
+    {
+      "id": "CF-002",
+      "name": "Carbon Fiber Sheet",
+      "material": "Carbon Fiber Reinforced Polymer",
+      "unit_cost_usd": 480,
+      "used_in_subassemblies": ["CS-20", "SP-50"]
+    },
+    {
+      "id": "TR-001",
+      "name": "Titanium Alloy Rod",
+      "material": "Ti-6Al-4V",
+      "unit_cost_usd": 215,
+      "used_in_subassemblies": ["HA-10", "SA-30"]
+    },
+    {
+      "id": "HS-003",
+      "name": "Hydraulic Seal",
+      "material": "Fluorocarbon elastomer",
+      "unit_cost_usd": 38,
+      "used_in_subassemblies": ["HA-10"]
+    },
+    {
+      "id": "PB-004",
+      "name": "Precision Bearing",
+      "material": "Stainless steel 440C",
+      "unit_cost_usd": 92,
+      "used_in_subassemblies": ["HA-10", "SA-30"]
+    },
+    {
+      "id": "AE-005",
+      "name": "Aluminum Extrusion",
+      "material": "Aluminum 7075-T6",
+      "unit_cost_usd": 145,
+      "used_in_subassemblies": ["SP-50"]
+    }
+  ],
+  "subassemblies": [
+    {
+      "id": "CS-20",
+      "name": "Control Surface",
+      "assembled_into_products": ["WA-200"]
+    },
+    {
+      "id": "HA-10",
+      "name": "Hydraulic Actuator",
+      "assembled_into_products": ["WA-200", "LG-500"]
+    },
+    {
+      "id": "SA-30",
+      "name": "Shock Absorber",
+      "assembled_into_products": ["LG-500"]
+    },
+    {
+      "id": "SP-50",
+      "name": "Skin Panel",
+      "assembled_into_products": ["WA-200", "FP-300"]
+    }
+  ],
+  "products": [
+    {
+      "id": "WA-200",
+      "name": "WA-200 Wing Assembly",
+      "program": "A350 derivative",
+      "monthly_demand_units": 18
+    },
+    {
+      "id": "LG-500",
+      "name": "LG-500 Landing Gear System",
+      "program": "A350 derivative",
+      "monthly_demand_units": 12
+    },
+    {
+      "id": "FP-300",
+      "name": "FP-300 Fuselage Panel",
+      "program": "Falcon 10X",
+      "monthly_demand_units": 25
+    }
+  ]
+}

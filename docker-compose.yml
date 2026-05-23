@@ -1,0 +1,77 @@
+services:
+  neo4j:
+    image: neo4j:5.25-community
+    container_name: skyline-neo4j
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      NEO4J_AUTH: neo4j/password123
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_dbms_memory_heap_initial__size: 512m
+      NEO4J_dbms_memory_heap_max__size: 1G
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: skyline-api:latest
+    container_name: skyline-api
+    profiles: ["full"]
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      NEO4J_URI: bolt://neo4j:7687
+      CHROMA_PERSIST_DIR: /app/chroma_store
+      MLFLOW_TRACKING_URI: file:/app/mlruns
+    volumes:
+      - chroma_data:/app/chroma_store
+      - mlflow_data:/app/mlruns
+    depends_on:
+      neo4j:
+        condition: service_healthy
+
+  seed:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: skyline-api:latest
+    container_name: skyline-seed
+    profiles: ["seed"]
+    env_file: .env
+    environment:
+      NEO4J_URI: bolt://neo4j:7687
+      CHROMA_PERSIST_DIR: /app/chroma_store
+    volumes:
+      - chroma_data:/app/chroma_store
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    command: >
+      sh -c "python -m scripts.seed_neo4j && python -m scripts.seed_chroma"
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.17.2
+    container_name: skyline-mlflow
+    profiles: ["full"]
+    ports:
+      - "5001:5000"
+    volumes:
+      - mlflow_data:/mlruns
+    command: >
+      mlflow ui --backend-store-uri file:/mlruns --host 0.0.0.0 --port 5000
+
+volumes:
+  neo4j_data:
+  neo4j_logs:
+  chroma_data:
+  mlflow_data:
