@@ -26,7 +26,22 @@ Relationships:
 - (Component)-[:USED_IN]->(SubAssembly)
 - (SubAssembly)-[:ASSEMBLED_INTO]->(Product)
 
-Notes:
+ID format (CRITICAL):
+- All ids are stored UPPERCASE with a dash separator, format <LETTERS>-<DIGITS>:
+    Component:   'HS-003', 'CF-002', 'TR-001'
+    SubAssembly: 'HA-10',  'WA-200'
+    Product:     (real ids from this dataset — query if unsure)
+    Supplier:    'SUP-001', 'SUP-002', 'SUP-007'
+- Neo4j string comparison is CASE-SENSITIVE. If the user types an id in any other
+  case or omits the dash (e.g. 'hs003', 'hs-003', 'Hs-003', 'HS003'), exact-equality
+  matching will return 0 rows.
+- For ANY id lookup where the user-typed id may not be in canonical form, use
+  case-insensitive regex with an optional dash:
+    WHERE c.id =~ '(?i)hs-?003'
+  This matches 'HS-003', 'hs-003', 'HS003', 'hs003', 'Hs-003', etc.
+- Names are mixed-case too; for name searches always use `toLower(n.name) CONTAINS toLower('...')`.
+
+Other notes:
 - All ids are strings.
 - risk_rating is one of: low | medium | high.
 - tier is integer 1 or 2.
@@ -46,6 +61,17 @@ STRICT RULES:
 - Always include `LIMIT 50` unless the user explicitly requests fewer rows.
 - Return ONLY the Cypher query. No markdown fences, no commentary.
 
+ID MATCHING (very common failure mode — read carefully):
+- Stored ids are UPPERCASE with a dash (e.g. 'HS-003'). User-typed ids may be lowercase
+  ('hs-003'), missing the dash ('hs003', 'HS003'), or mixed case. EXACT EQUALITY
+  (`c.id = 'hs003'`) will return 0 rows in those cases.
+- For ANY id lookup where the user's id might not be canonical, ALWAYS use:
+    WHERE c.id =~ '(?i)<letters>-?<digits>'
+  Examples:
+    user types "hs003"  → WHERE c.id =~ '(?i)hs-?003'
+    user types "wa200"  → WHERE p.id =~ '(?i)wa-?200'
+    user types "HA-10"  → WHERE sa.id =~ '(?i)ha-?10'
+
 SCHEMA:
 {schema}
 """
@@ -60,6 +86,14 @@ CYPHER_GEN_USER_RETRY = """User question:
 {query}
 
 Your previous attempts failed. Read each error carefully and produce a corrected query.
+
+DIAGNOSTIC HINTS:
+- If a prior attempt "returned 0 rows" for an id lookup, the id casing or dash is
+  almost certainly the cause. Switch to case-insensitive regex with optional dash:
+    WHERE c.id =~ '(?i)hs-?003'
+- If a prior attempt failed on a name match, use `toLower(n.name) CONTAINS toLower(...)`.
+- Do NOT repeat the same WHERE clause as a prior failed attempt — that will produce
+  the same 0 rows.
 
 {prior_attempts}
 

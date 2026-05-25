@@ -166,50 +166,89 @@ def print_metrics(resp: AgentResponse) -> None:
     console.print(Panel(t, title="[bold cyan]Metrics[/]", border_style="cyan"))
 
 
-async def run_one(query: str, forced: ToolName | None) -> AgentResponse:
-    mode = f"forced = {forced.value}" if forced else "autonomous routing"
+def print_scratchpad(resp: AgentResponse) -> None:
+    if len(resp.scratchpad) <= 1:
+        return
+    t = Table(title=f"ReAct scratchpad — {resp.iterations} iteration(s)", header_style="bold")
+    t.add_column("#", justify="right")
+    t.add_column("Action")
+    t.add_column("Latency", justify="right")
+    t.add_column("Thought (truncated)")
+    for s in resp.scratchpad:
+        thought = s.thought if len(s.thought) <= 90 else s.thought[:87] + "..."
+        t.add_row(
+            str(s.iteration + 1),
+            f"[yellow]{s.action.value}[/]",
+            f"{s.tool_latency_ms:.0f}ms",
+            thought,
+        )
+    finish = resp.finish_reasoning or "(natural finish)"
+    console.print(Panel(t, title="[bold magenta]ReAct loop trace[/]", subtitle=f"finish: {finish}", border_style="magenta"))
+
+
+async def run_one(query: str, forced: ToolName | None, react: bool = False) -> AgentResponse:
+    mode_bits = []
+    mode_bits.append(f"forced = {forced.value}" if forced else "autonomous routing")
+    mode_bits.append("ReAct loop (max 3 iters)" if react else "one-shot")
+    mode = " | ".join(mode_bits)
     print_header(query, mode)
-    console.rule("[dim]live ReAct trace[/]", style="dim")
-    resp = await run_agent(query, forced_tool=forced, endpoint="demo")
+    console.rule("[dim]live agent trace[/]", style="dim")
+    resp = await run_agent(
+        query,
+        forced_tool=forced,
+        endpoint="demo",
+        max_iterations=3 if react else 1,
+    )
     console.rule("[dim]end of trace[/]", style="dim")
     console.print()
     print_router(resp)
+    print_scratchpad(resp)
     print_tool_execution(resp)
     print_final_answer(resp)
     print_metrics(resp)
     return resp
 
 
-async def run_compare(query: str) -> None:
-    print_header(query, "head-to-head (vector || graph, asyncio.gather)")
-    console.rule("[dim]live ReAct trace (interleaved)[/]", style="dim")
+async def run_compare(query: str, react: bool = False) -> None:
+    mode = (
+        "head-to-head ReAct (vector-start || graph-start)"
+        if react
+        else "head-to-head one-shot (pure vector || pure graph)"
+    )
+    print_header(query, mode)
+    console.rule("[dim]live agent trace (interleaved)[/]", style="dim")
+    max_iter = 3 if react else 1
     vector_resp, graph_resp = await asyncio.gather(
-        run_agent(query, forced_tool=ToolName.VECTOR, endpoint="demo.compare.vector"),
-        run_agent(query, forced_tool=ToolName.GRAPH, endpoint="demo.compare.graph"),
+        run_agent(query, forced_tool=ToolName.VECTOR, endpoint="demo.compare.vector", max_iterations=max_iter),
+        run_agent(query, forced_tool=ToolName.GRAPH, endpoint="demo.compare.graph", max_iterations=max_iter),
     )
     console.rule("[dim]end of trace[/]", style="dim")
     console.print()
 
-    console.print(Panel("[bold]VECTOR PIPELINE[/]", border_style="bright_blue"))
+    console.print(Panel("[bold]VECTOR-START PIPELINE[/]", border_style="bright_blue"))
     print_router(vector_resp)
+    print_scratchpad(vector_resp)
     print_tool_execution(vector_resp)
     print_final_answer(vector_resp)
     print_metrics(vector_resp)
 
-    console.print(Panel("[bold]GRAPH PIPELINE[/]", border_style="bright_green"))
+    console.print(Panel("[bold]GRAPH-START PIPELINE[/]", border_style="bright_green"))
     print_router(graph_resp)
+    print_scratchpad(graph_resp)
     print_tool_execution(graph_resp)
     print_final_answer(graph_resp)
     print_metrics(graph_resp)
 
     total_cost = vector_resp.token_usage.cost_usd + graph_resp.token_usage.cost_usd
     total_tokens = vector_resp.token_usage.total_tokens + graph_resp.token_usage.total_tokens
+    v_seq = " → ".join(s.action.value for s in vector_resp.scratchpad) or "(none)"
+    g_seq = " → ".join(s.action.value for s in graph_resp.scratchpad) or "(none)"
     verdict_body = (
-        f"[bold]Vector:[/]  tool {vector_resp.tool_execution.latency_ms:.0f}ms  /  "
-        f"cost ${vector_resp.token_usage.cost_usd:.4f}\n"
-        f"[bold]Graph:[/]   tool {graph_resp.tool_execution.latency_ms:.0f}ms  /  "
-        f"cost ${graph_resp.token_usage.cost_usd:.4f}\n"
-        f"[bold]Both:[/]    ${total_cost:.4f}  /  {total_tokens:,} tokens"
+        f"[bold]Vector-start:[/]  {vector_resp.iterations} iter(s)  [{v_seq}]  "
+        f"total {vector_resp.total_latency_ms:.0f}ms  /  cost ${vector_resp.token_usage.cost_usd:.4f}\n"
+        f"[bold]Graph-start:[/]   {graph_resp.iterations} iter(s)  [{g_seq}]  "
+        f"total {graph_resp.total_latency_ms:.0f}ms  /  cost ${graph_resp.token_usage.cost_usd:.4f}\n"
+        f"[bold]Both:[/]          ${total_cost:.4f}  /  {total_tokens:,} tokens"
     )
     console.print(Panel(verdict_body, title="[bold yellow]Verdict[/]", border_style="yellow"))
 
@@ -245,6 +284,8 @@ def build_argparser() -> argparse.ArgumentParser:
                    help="force a specific tool (default: auto = let the agent decide)")
     p.add_argument("--compare", action="store_true",
                    help="run both pipelines concurrently and print verdict")
+    p.add_argument("--react", action="store_true",
+                   help="enable ReAct loop (max 3 iters, agent can switch tools). default: one-shot.")
     p.add_argument("--preset", choices=list(PRESETS.keys()),
                    help="use a canonical demo query")
     p.add_argument("--list-presets", action="store_true",
@@ -268,9 +309,9 @@ async def main() -> None:
     configure_observability()
 
     if args.compare:
-        await run_compare(query)
+        await run_compare(query, react=args.react)
     else:
-        await run_one(query, parse_tool(args.tool))
+        await run_one(query, parse_tool(args.tool), react=args.react)
 
 
 if __name__ == "__main__":

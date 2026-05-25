@@ -26,6 +26,7 @@ HELP_TEXT = """
 [bold cyan]Commands[/]
   [yellow]/tool[/] <auto|graph|vector|both>   Force a tool (or auto-route)
   [yellow]/compare[/] <on|off>                Toggle head-to-head mode (runs vector || graph)
+  [yellow]/react[/] <on|off>                  Toggle ReAct loop (max 3 iters, agent can switch tools)
   [yellow]/preset[/] <name>                   Queue a built-in preset query
   [yellow]/presets[/]                         List available presets
   [yellow]/status[/]                          Show current mode
@@ -41,7 +42,8 @@ def banner(state: dict) -> None:
     body = (
         "[bold cyan]SkyLine Supply-Chain Agent — Interactive Session[/]\n\n"
         f"[bold]Tool:[/]     {forced}\n"
-        f"[bold]Compare:[/]  {'ON' if state['compare'] else 'OFF'}\n\n"
+        f"[bold]Compare:[/]  {'ON' if state['compare'] else 'OFF'}\n"
+        f"[bold]ReAct:[/]    {'ON (loop)' if state['react'] else 'OFF (one-shot)'}\n\n"
         "[dim]Type [yellow]/help[/] for commands, [yellow]/quit[/] to exit[/]"
     )
     console.print(Panel(body, border_style="cyan"))
@@ -49,7 +51,11 @@ def banner(state: dict) -> None:
 
 def print_status(state: dict) -> None:
     forced = state["forced"].value if state["forced"] else "auto"
-    console.print(f"[green]tool=[/] {forced}   [green]compare=[/] {'ON' if state['compare'] else 'OFF'}")
+    console.print(
+        f"[green]tool=[/] {forced}   "
+        f"[green]compare=[/] {'ON' if state['compare'] else 'OFF'}   "
+        f"[green]react=[/] {'ON' if state['react'] else 'OFF'}"
+    )
 
 
 def handle_command(cmd: str, state: dict) -> bool:
@@ -87,6 +93,16 @@ def handle_command(cmd: str, state: dict) -> bool:
         print_status(state)
         return False
 
+    if name == "/react":
+        if arg.lower() in ("on", "true", "1"):
+            state["react"] = True
+        elif arg.lower() in ("off", "false", "0"):
+            state["react"] = False
+        else:
+            state["react"] = not state["react"]
+        print_status(state)
+        return False
+
     if name == "/preset":
         if arg in PRESETS:
             state["pending_query"] = PRESETS[arg]
@@ -112,7 +128,7 @@ async def main() -> None:
     configure_demo_logging()
     configure_observability()
 
-    state: dict = {"forced": None, "compare": False, "pending_query": None}
+    state: dict = {"forced": None, "compare": False, "react": False, "pending_query": None}
     banner(state)
 
     while True:
@@ -124,7 +140,8 @@ async def main() -> None:
             else:
                 forced = state["forced"].value if state["forced"] else "auto"
                 cmp_tag = " /compare" if state["compare"] else ""
-                line = (await read_line(f"\n[{forced}{cmp_tag}] > ")).strip()
+                react_tag = " /react" if state["react"] else ""
+                line = (await read_line(f"\n[{forced}{cmp_tag}{react_tag}] > ")).strip()
         except (EOFError, KeyboardInterrupt):
             console.print("\n[dim]bye[/]")
             break
@@ -139,9 +156,9 @@ async def main() -> None:
 
         try:
             if state["compare"]:
-                await run_compare(line)
+                await run_compare(line, react=state["react"])
             else:
-                await run_one(line, state["forced"])
+                await run_one(line, state["forced"], react=state["react"])
         except KeyboardInterrupt:
             console.print("[yellow]interrupted[/]")
         except Exception as exc:

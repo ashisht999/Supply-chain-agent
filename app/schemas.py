@@ -8,6 +8,7 @@ class ToolName(str, Enum):
     GRAPH = "graph_tool"
     VECTOR = "vector_tool"
     BOTH = "both_tools"
+    FINISH = "finish"
 
 
 class RiskLevel(str, Enum):
@@ -75,6 +76,16 @@ class ToolExecutionRecord(BaseModel):
     raw_result_preview: str = Field(max_length=2000)
 
 
+class ScratchpadStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    iteration: int
+    thought: str
+    action: ToolName
+    observation_preview: str = Field(max_length=2000)
+    tool_latency_ms: float
+
+
 class TokenUsageRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -92,6 +103,9 @@ class AgentResponse(BaseModel):
     query: str
     router: RouterDecision
     tool_execution: ToolExecutionRecord
+    scratchpad: list[ScratchpadStep] = Field(default_factory=list)
+    iterations: int = 0
+    finish_reasoning: str | None = None
     final_answer: SupplyChainImpactResponse | SemanticAnswer
     total_latency_ms: float
     token_usage: TokenUsageRecord

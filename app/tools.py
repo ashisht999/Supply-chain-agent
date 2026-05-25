@@ -72,10 +72,13 @@ def find_supplier_in_query(query: str, known_suppliers: list[str]) -> str | None
     return None
 
 
-def matches_impact_pattern(query: str, suppliers: list[str]) -> str | None:
+def is_impact_query(query: str) -> bool:
     lowered = query.lower()
-    has_signal = any(re.search(kw, lowered) for kw in IMPACT_KEYWORDS)
-    if not has_signal:
+    return any(re.search(kw, lowered) for kw in IMPACT_KEYWORDS)
+
+
+def matches_impact_pattern(query: str, suppliers: list[str]) -> str | None:
+    if not is_impact_query(query):
         return None
     return find_supplier_in_query(query, suppliers)
 

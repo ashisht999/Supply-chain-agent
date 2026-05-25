@@ -41,10 +41,18 @@ app = FastAPI(
 class QueryRequest(BaseModel):
     query: str = Field(min_length=3, max_length=500)
     forced_tool: ToolName | None = None
+    react: bool = Field(
+        default=False,
+        description="True = full ReAct loop (max 3 iters, can switch tools). False = one-shot (forced_tool or LLM picks once).",
+    )
 
 
 class CompareRequest(BaseModel):
     query: str = Field(min_length=3, max_length=500)
+    react: bool = Field(
+        default=False,
+        description="True = each side runs full ReAct from its starting tool. False = one-shot per side.",
+    )
 
 
 @app.get("/health")
@@ -77,7 +85,12 @@ async def health() -> dict[str, object]:
 @app.post("/query", response_model=AgentResponse)
 async def query(req: QueryRequest) -> AgentResponse:
     try:
-        return await run_agent(req.query, forced_tool=req.forced_tool, endpoint="query")
+        return await run_agent(
+            req.query,
+            forced_tool=req.forced_tool,
+            endpoint="query",
+            max_iterations=3 if req.react else 1,
+        )
     except Exception as exc:
         logger.exception("agent run failed")
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -85,16 +98,27 @@ async def query(req: QueryRequest) -> AgentResponse:
 
 @app.post("/compare", response_model=CompareResponse)
 async def compare(req: CompareRequest) -> CompareResponse:
+    max_iter = 3 if req.react else 1
     try:
         vector_result, graph_result = await asyncio.gather(
-            run_agent(req.query, forced_tool=ToolName.VECTOR, endpoint="compare.vector"),
-            run_agent(req.query, forced_tool=ToolName.GRAPH, endpoint="compare.graph"),
+            run_agent(
+                req.query,
+                forced_tool=ToolName.VECTOR,
+                endpoint="compare.vector",
+                max_iterations=max_iter,
+            ),
+            run_agent(
+                req.query,
+                forced_tool=ToolName.GRAPH,
+                endpoint="compare.graph",
+                max_iterations=max_iter,
+            ),
         )
     except Exception as exc:
         logger.exception("comparison failed")
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    verdict = build_verdict(vector_result, graph_result)
+    verdict = build_verdict(vector_result, graph_result, react=req.react)
     return CompareResponse(
         query=req.query,
         vector_pipeline=vector_result,
@@ -105,17 +129,61 @@ async def compare(req: CompareRequest) -> CompareResponse:
     )
 
 
-def build_verdict(vector_result: AgentResponse, graph_result: AgentResponse) -> str:
+def _tool_sequence(result: AgentResponse) -> str:
+    if not result.scratchpad:
+        return "(no tool steps)"
+    return " → ".join(step.action.value for step in result.scratchpad)
+
+
+def build_verdict(
+    vector_result: AgentResponse,
+    graph_result: AgentResponse,
+    react: bool,
+) -> str:
+    mode = "ReAct (loop)" if react else "one-shot (forced tool only)"
+    g_seq = _tool_sequence(graph_result)
+    v_seq = _tool_sequence(vector_result)
+    g_iters = graph_result.iterations
+    v_iters = vector_result.iterations
+
     graph_ok = graph_result.final_answer.answer_type == "impact_analysis"
+    vector_ok = vector_result.final_answer.answer_type == "impact_analysis"
+
+    if graph_ok and vector_ok:
+        g_products = len(graph_result.final_answer.affected_products)
+        g_alts = len(graph_result.final_answer.alternate_suppliers)
+        v_products = len(vector_result.final_answer.affected_products)
+        v_alts = len(vector_result.final_answer.alternate_suppliers)
+        tail = (
+            "Differences in iteration count and tool sequence show whether the starting "
+            "choice mattered and whether the agent recovered from a weak first pick."
+            if react
+            else "Both pipelines ran exactly one tool — pure GraphRAG vs Vector RAG comparison."
+        )
+        return (
+            f"Mode={mode}. Head-to-head impact analysis. "
+            f"Graph-start: {g_iters} iter(s) [{g_seq}] — {g_products} affected products, "
+            f"{g_alts} alternate(s), risk={graph_result.final_answer.overall_risk.value}, "
+            f"{graph_result.total_latency_ms:.0f}ms, ${graph_result.token_usage.cost_usd:.4f}. "
+            f"Vector-start: {v_iters} iter(s) [{v_seq}] — {v_products} affected products, "
+            f"{v_alts} alternate(s), risk={vector_result.final_answer.overall_risk.value}, "
+            f"{vector_result.total_latency_ms:.0f}ms, ${vector_result.token_usage.cost_usd:.4f}. "
+            f"{tail}"
+        )
     if graph_ok:
         n_products = len(graph_result.final_answer.affected_products)
         n_alts = len(graph_result.final_answer.alternate_suppliers)
         return (
-            f"GraphRAG returned a structured impact analysis with {n_products} affected products "
-            f"and {n_alts} alternate supplier(s) — traversed in {graph_result.tool_execution.latency_ms:.0f}ms "
-            f"(cost ${graph_result.token_usage.cost_usd:.4f}). "
-            f"Vector RAG returned a semantic answer assembled from top-5 chunks in "
-            f"{vector_result.tool_execution.latency_ms:.0f}ms (cost ${vector_result.token_usage.cost_usd:.4f}); "
-            f"review the answer text to see whether the multi-hop chain was fully reconstructed."
+            f"Mode={mode}. "
+            f"Graph-start [{g_seq}, {g_iters} iter(s)] returned a structured impact analysis with "
+            f"{n_products} affected products and {n_alts} alternate(s) in "
+            f"{graph_result.total_latency_ms:.0f}ms (${graph_result.token_usage.cost_usd:.4f}). "
+            f"Vector-start [{v_seq}, {v_iters} iter(s)] returned a semantic answer in "
+            f"{vector_result.total_latency_ms:.0f}ms (${vector_result.token_usage.cost_usd:.4f}); "
+            f"review the answer text for whether the multi-hop chain was reconstructed."
         )
-    return "Both pipelines completed; see individual answers."
+    return (
+        f"Mode={mode}. Both pipelines completed. "
+        f"Graph-start: [{g_seq}, {g_iters} iter(s)]. "
+        f"Vector-start: [{v_seq}, {v_iters} iter(s)]. See individual answers."
+    )
