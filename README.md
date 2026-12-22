@@ -4,8 +4,6 @@ A proof-of-concept that an autonomous LangGraph **ReAct** agent can route supply
 queries to either **Neo4j (GraphRAG)** or **ChromaDB (Vector RAG)** — and that for
 multi-hop impact-analysis queries, the graph route wins by a wide margin.
 
-Built for the Dassault Systèmes take-home assignment.
-
 ---
 
 ## The "Breaking Point" query
@@ -297,7 +295,7 @@ inputs/outputs, latency per node, and token counts. Zero code changes — just e
 ```bash
 LANGSMITH_TRACING=true
 LANGSMITH_API_KEY=lsv2_...
-LANGSMITH_PROJECT=dassault-supply-chain
+LANGSMITH_PROJECT=supply-chain
 ```
 
 Open <https://smith.langchain.com> after a request to see the trace tree.
