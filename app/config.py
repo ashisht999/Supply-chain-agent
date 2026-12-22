@@ -45,12 +45,12 @@ class Settings(BaseSettings):
 
     langsmith_tracing: bool = False
     langsmith_api_key: SecretStr | None = None
-    langsmith_project: str = "dassault-supply-chain"
+    langsmith_project: str = "supply-chain"
     langsmith_endpoint: str = "https://api.smith.langchain.com"
 
     mlflow_enabled: bool = True
     mlflow_tracking_uri: str = "file:./mlruns"
-    mlflow_experiment: str = "dassault-supply-chain"
+    mlflow_experiment: str = "supply-chain"
 
     data_file: Path = Field(default=PROJECT_ROOT / "data" / "supply_chain.json")
 
